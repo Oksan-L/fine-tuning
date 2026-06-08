@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CSV Viewer — Вакансії</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f5f4f0;
+    --surface: #ffffff;
+    --surface2: #f0eeea;
+    --border: rgba(0,0,0,0.1);
+    --border2: rgba(0,0,0,0.18);
+    --text: #1a1a18;
+    --text2: #6b6b67;
+    --text3: #9e9e9a;
+    --accent: #2a5cff;
+    --accent-bg: #eef1ff;
+    --danger: #e03e3e;
+    --danger-bg: #fff0f0;
+    --green: #1a8a4a;
+    --green-bg: #edfaf3;
+    --radius: 8px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a;
+      --surface: #252523;
+      --surface2: #2e2e2c;
+      --border: rgba(255,255,255,0.1);
+      --border2: rgba(255,255,255,0.18);
+      --text: #e8e7e2;
+      --text2: #9e9e9a;
+      --text3: #6b6b67;
+      --accent: #5b7fff;
+      --accent-bg: #1e2440;
+      --danger: #ff6b6b;
+      --danger-bg: #2a1a1a;
+      --green: #4ade80;
+      --green-bg: #0f2a1a;
+    }
+  }
+
+  html, body {
+    height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  body { display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ── Topbar ── */
+  #topbar {
+    background: var(--surface);
+    border-bottom: 0.5px solid var(--border2);
+    padding: 10px 18px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    z-index: 10;
+  }
+
+  #topbar h1 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    white-space: nowrap;
+  }
+
+  .top-btn {
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 14px;
+    border: 0.5px solid var(--border2);
+    border-radius: var(--radius);
+    background: var(--surface2);
+    color: var(--text);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: background .15s;
+    white-space: nowrap;
+  }
+  .top-btn:hover { background: var(--bg); }
+  .top-btn svg { flex-shrink: 0; }
+  .top-btn.save-btn { color: var(--green); border-color: var(--green); }
+  .top-btn.save-btn:hover { background: var(--green-bg); }
+
+  #file-name {
+    font-size: 13px;
+    color: var(--text2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 200px;
+  }
+
+  #nav-area {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  #nav-area label { font-size: 13px; color: var(--text2); }
+
+  #page-input {
+    width: 58px;
+    font-size: 13px;
+    padding: 5px 8px;
+    border: 0.5px solid var(--border2);
+    border-radius: var(--radius);
+    background: var(--surface2);
+    color: var(--text);
+    text-align: center;
+    outline: none;
+  }
+  #page-input:focus { border-color: var(--accent); }
+  #page-total { font-size: 13px; color: var(--text2); }
+
+  .nav-btn {
+    padding: 6px 10px;
+    border: 0.5px solid var(--border2);
+    border-radius: var(--radius);
+    background: var(--surface2);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    transition: background .15s;
+  }
+  .nav-btn:hover:not(:disabled) { background: var(--bg); }
+  .nav-btn:disabled { opacity: .35; cursor: default; }
+
+  /* ── Pagebar ── */
+  #pagebar {
+    display: none;
+    background: var(--surface2);
+    border-bottom: 0.5px solid var(--border);
+    padding: 7px 16px;
+    gap: 3px;
+    overflow-x: auto;
+    flex-shrink: 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border2) transparent;
+  }
+
+  .page-chip {
+    min-width: 30px;
+    height: 26px;
+    padding: 0 7px;
+    border-radius: 6px;
+    border: 0.5px solid transparent;
+    background: transparent;
+    color: var(--text2);
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background .1s, color .1s;
+  }
+  .page-chip:hover { background: var(--surface); color: var(--text); }
+  .page-chip.active {
+    background: var(--surface);
+    border-color: var(--border2);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .page-chip.edited { border-color: var(--accent); color: var(--accent); }
+  .page-chip.active.edited { background: var(--accent-bg); }
+
+  /* ── Main content ── */
+  #content { display: none; flex: 1; overflow: hidden; }
+
+  #panes { display: flex; height: 100%; overflow: hidden; }
+
+  .pane {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-right: 0.5px solid var(--border);
+  }
+  .pane:last-child { border-right: none; }
+
+  .pane-header {
+    padding: 10px 18px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--text3);
+    border-bottom: 0.5px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .pane-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 22px;
+    font-size: 14px;
+    line-height: 1.8;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border2) transparent;
+  }
+
+  /* ── Skills pane ── */
+  #skills-pane .pane-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    overflow-y: auto;
+  }
+
+  #skills-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 8px;
+    padding: 16px 18px 8px;
+  }
+
+  .skill-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px 5px 13px;
+    background: var(--accent-bg);
+    border: 0.5px solid rgba(42, 92, 255, 0.2);
+    border-radius: 99px;
+    font-size: 13px;
+    color: var(--accent);
+    line-height: 1.3;
+    font-weight: 500;
+  }
+
+  .skill-del {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.5;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0;
+    transition: opacity .15s, background .15s;
+    flex-shrink: 0;
+  }
+  .skill-del:hover { opacity: 1; background: rgba(42,92,255,0.12); }
+
+  /* ── Add skill area ── */
+  #add-skill-area {
+    padding: 10px 18px 16px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  #new-skill-input {
+    flex: 1;
+    font-size: 13px;
+    padding: 7px 12px;
+    border: 0.5px solid var(--border2);
+    border-radius: var(--radius);
+    background: var(--surface2);
+    color: var(--text);
+    outline: none;
+    font-family: inherit;
+  }
+  #new-skill-input:focus { border-color: var(--accent); }
+  #new-skill-input::placeholder { color: var(--text3); }
+
+  #add-skill-btn {
+    padding: 7px 14px;
+    border: 0.5px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: background .15s;
+    font-family: inherit;
+  }
+  #add-skill-btn:hover { background: var(--accent); color: #fff; }
+
+  /* ── Empty state ── */
+  #empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    color: var(--text2);
+  }
+  #empty svg { opacity: .3; }
+  #empty p { font-size: 15px; font-weight: 500; }
+  #empty small { font-size: 13px; color: var(--text3); }
+
+  #file-input { display: none; }
+
+  #drop-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(42,92,255,.08);
+    border: 2px dashed var(--accent);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--accent);
+    pointer-events: none;
+  }
+  body.dragging #drop-overlay { display: flex; }
+
+  /* toast */
+  #toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: var(--text);
+    color: var(--surface);
+    padding: 9px 18px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    opacity: 0;
+    transition: opacity .2s, transform .2s;
+    pointer-events: none;
+    z-index: 200;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div id="drop-overlay">Перетягніть CSV сюди</div>
+<div id="toast"></div>
+
+<div id="topbar">
+  <h1>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:5px"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+    CSV Viewer
+  </h1>
+  <button class="top-btn" id="file-btn">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    Відкрити CSV
+  </button>
+  <input type="file" id="file-input" accept=".csv">
+  <span id="file-name"></span>
+
+  <button class="top-btn save-btn" id="save-btn" style="display:none" title="Зберегти зміни як CSV">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+    Зберегти CSV
+  </button>
+
+  <div id="nav-area">
+    <button class="nav-btn" id="btn-prev" disabled title="Попередня (←)">&#8592;</button>
+    <label for="page-input">Сторінка</label>
+    <input type="number" id="page-input" min="1" value="1">
+    <span id="page-total">з 0</span>
+    <button class="nav-btn" id="btn-next" title="Наступна (→)">&#8594;</button>
+  </div>
+</div>
+
+<div id="pagebar"></div>
+
+<div id="empty">
+  <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+    <polyline points="14 2 14 8 20 8"/>
+    <line x1="16" y1="13" x2="8" y2="13"/>
+    <line x1="16" y1="17" x2="8" y2="17"/>
+    <polyline points="10 9 9 9 8 9"/>
+  </svg>
+  <p>Завантажте CSV-файл для перегляду</p>
+  <small>Колонки: <code>text</code>, <code>skills</code> — кожен рядок = одна сторінка</small>
+</div>
+
+<div id="content">
+  <div id="panes">
+    <div class="pane">
+      <div class="pane-header">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="13" y1="18" x2="3" y2="18"/></svg>
+        Опис вакансії
+      </div>
+      <div class="pane-body" id="text-pane"></div>
+    </div>
+    <div class="pane" id="skills-pane">
+      <div class="pane-header">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+        Навички
+        <span id="skills-count" style="margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0;font-size:11px;"></span>
+      </div>
+      <div class="pane-body">
+        <div id="skills-list"></div>
+        <div id="add-skill-area">
+          <input type="text" id="new-skill-input" placeholder="Нова навичка...">
+          <button id="add-skill-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Додати
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let rows = [];
+let current = 0;
+let editedSet = new Set(); // індекси відредагованих рядків
+
+const fileBtn    = document.getElementById('file-btn');
+const fileInput  = document.getElementById('file-input');
+const saveBtn    = document.getElementById('save-btn');
+const navArea    = document.getElementById('nav-area');
+const pagebar    = document.getElementById('pagebar');
+const content    = document.getElementById('content');
+const empty      = document.getElementById('empty');
+const textPane   = document.getElementById('text-pane');
+const skillsList = document.getElementById('skills-list');
+const skillsCount= document.getElementById('skills-count');
+const addInput   = document.getElementById('new-skill-input');
+const addBtn     = document.getElementById('add-skill-btn');
+const pageInput  = document.getElementById('page-input');
+const pageTotal  = document.getElementById('page-total');
+const btnPrev    = document.getElementById('btn-prev');
+const btnNext    = document.getElementById('btn-next');
+const fileName   = document.getElementById('file-name');
+const toast      = document.getElementById('toast');
+
+// ── File loading ──────────────────────────────────────────
+fileBtn.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => loadFile(e.target.files[0]));
+
+document.addEventListener('dragenter', e => { if (e.dataTransfer.types.includes('Files')) document.body.classList.add('dragging'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
+document.addEventListener('dragover',  e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  document.body.classList.remove('dragging');
+  const file = e.dataTransfer.files[0];
+  if (file && file.name.endsWith('.csv')) loadFile(file);
+});
+
+function loadFile(file) {
+  if (!file) return;
+  fileName.textContent = file.name;
+  Papa.parse(file, {
+    header: true,
+    skipEmptyLines: true,
+    complete: result => {
+      rows = result.data.filter(r => (r.text || '').trim() || (r.skills || '').trim());
+      if (!rows.length) { alert('Не знайдено рядків з даними.'); return; }
+      editedSet.clear();
+      current = 0;
+      buildPagebar();
+      render();
+      empty.style.display    = 'none';
+      content.style.display  = 'flex';
+      navArea.style.display  = 'flex';
+      pagebar.style.display  = 'flex';
+      saveBtn.style.display  = 'flex';
+    },
+    error: err => alert('Помилка читання файлу: ' + err.message)
+  });
+}
+
+// ── Pagebar ───────────────────────────────────────────────
+function buildPagebar() {
+  pagebar.innerHTML = '';
+  rows.forEach((_, i) => {
+    const chip = document.createElement('button');
+    chip.className = 'page-chip';
+    chip.textContent = i + 1;
+    chip.addEventListener('click', () => goTo(i));
+    pagebar.appendChild(chip);
+  });
+}
+
+function updatePagebar() {
+  Array.from(pagebar.children).forEach((c, i) => {
+    c.classList.toggle('active', i === current);
+    c.classList.toggle('edited', editedSet.has(i));
+  });
+  const chip = pagebar.children[current];
+  if (chip) chip.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+}
+
+// ── Render ────────────────────────────────────────────────
+function getSkills() {
+  const raw = (rows[current].skills || '').trim();
+  return raw ? raw.split(',').map(s => s.trim()).filter(Boolean) : [];
+}
+
+function saveSkills(skills) {
+  rows[current].skills = skills.join(', ');
+  editedSet.add(current);
+  updatePagebar();
+  skillsCount.textContent = skills.length ? skills.length + ' навичок' : '';
+}
+
+function renderSkills() {
+  skillsList.innerHTML = '';
+  const skills = getSkills();
+  skills.forEach((s, idx) => {
+    const tag = document.createElement('span');
+    tag.className = 'skill-tag';
+
+    const label = document.createElement('span');
+    label.textContent = s;
+
+    const del = document.createElement('button');
+    del.className = 'skill-del';
+    del.title = 'Видалити';
+    del.innerHTML = '&times;';
+    del.addEventListener('click', () => {
+      const updated = getSkills();
+      updated.splice(idx, 1);
+      saveSkills(updated);
+      renderSkills();
+    });
+
+    tag.appendChild(label);
+    tag.appendChild(del);
+    skillsList.appendChild(tag);
+  });
+  skillsCount.textContent = skills.length ? skills.length + ' навичок' : '';
+}
+
+function render() {
+  const row = rows[current];
+  textPane.textContent = (row.text || '').trim();
+  textPane.scrollTop = 0;
+  renderSkills();
+  skillsList.scrollTop = 0;
+  pageInput.value = current + 1;
+  pageTotal.textContent = 'з ' + rows.length;
+  btnPrev.disabled = current === 0;
+  btnNext.disabled = current === rows.length - 1;
+  updatePagebar();
+  document.title = 'Вакансія ' + (current + 1) + ' / ' + rows.length + ' — CSV Viewer';
+}
+
+function goTo(i) {
+  i = Math.max(0, Math.min(rows.length - 1, i));
+  current = i;
+  addInput.value = '';
+  render();
+}
+
+// ── Add skill ─────────────────────────────────────────────
+function addSkill() {
+  const val = addInput.value.trim();
+  if (!val) return;
+  // Дозволяємо вводити кілька через кому за раз
+  const newSkills = val.split(',').map(s => s.trim()).filter(Boolean);
+  const existing = getSkills();
+  const merged = [...existing];
+  newSkills.forEach(ns => {
+    if (!merged.some(e => e.toLowerCase() === ns.toLowerCase())) merged.push(ns);
+  });
+  saveSkills(merged);
+  renderSkills();
+  addInput.value = '';
+  addInput.focus();
+}
+
+addBtn.addEventListener('click', addSkill);
+addInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); addSkill(); }
+  if (e.key === 'Escape') addInput.value = '';
+});
+
+// ── Save CSV ──────────────────────────────────────────────
+saveBtn.addEventListener('click', () => {
+  const csv = Papa.unparse(rows, { quotes: true });
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  const origName = fileName.textContent || 'data.csv';
+  const base = origName.replace(/\.csv$/i, '');
+  a.download = base + '_edited.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Збережено: ' + a.download);
+  editedSet.clear();
+  updatePagebar();
+});
+
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toast.classList.remove('show'), 2500);
+}
+
+// ── Navigation ────────────────────────────────────────────
+btnPrev.addEventListener('click', () => goTo(current - 1));
+btnNext.addEventListener('click', () => goTo(current + 1));
+
+pageInput.addEventListener('change', () => {
+  const v = parseInt(pageInput.value, 10);
+  if (!isNaN(v)) goTo(v - 1);
+});
+pageInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { const v = parseInt(pageInput.value, 10); if (!isNaN(v)) goTo(v - 1); }
+});
+
+document.addEventListener('keydown', e => {
+  if (!rows.length) return;
+  const tag = document.activeElement.tagName;
+  if (tag === 'INPUT') return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') goTo(current + 1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   goTo(current - 1);
+});
+</script>
+</body>
+</html>
